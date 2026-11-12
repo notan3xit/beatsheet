@@ -29,6 +29,8 @@ interface Device {
   /** Neuer Start der App auf demselben Gerät. */
   reload(): Promise<Device>;
   requests: string[];
+  /** Verzögert die Antworten auf Anfragen, deren Pfad den Text enthält. */
+  delay(path: string): void;
 }
 
 let h: Harness;
@@ -45,10 +47,13 @@ async function device({ dbName = `account-test-${crypto.randomUUID()}`, cookie: 
   let cookie = startCookie;
   let online = startOnline;
   const requests: string[] = [];
+  const delayed: string[] = [];
   const fetcher: SyncFetch = async (path, init = {}) => {
     if (!online) throw new TypeError('fetch failed');
     requests.push(`${init.method ?? 'GET'} ${path}`);
-    return fetch(`${h.url}${path}`, { ...init, headers: { ...init.headers, ...(cookie ? { Cookie: cookie } : {}) } });
+    const response = await fetch(`${h.url}${path}`, { ...init, headers: { ...init.headers, ...(cookie ? { Cookie: cookie } : {}) } });
+    if (delayed.some((part) => path.includes(part))) await new Promise((resolve) => setTimeout(resolve, 100));
+    return response;
   };
   const openEvents: EventsOpener = (onEvent) => {
     let closed = false;
@@ -101,6 +106,7 @@ async function device({ dbName = `account-test-${crypto.randomUUID()}`, cookie: 
     session,
     dbName,
     requests,
+    delay: (path) => void delayed.push(path),
     setOnline: (v) => void (online = v),
     async login(email) {
       cookie = await h.login(email);
@@ -553,6 +559,21 @@ describe('Spec account-songs › Eigenen Song in ein Workbook verschieben', () =
     expect(mine(second)).toEqual([]);
     await anna.sync.syncAll();
     expect(inWorkbook(anna, band)).toEqual(['Offline']);
+  });
+
+  it('Auf dem anderen Gerät geändert und verschoben: keine Kopie, auch wenn das Ziel nach dem eigenen Bestand antwortet', async () => {
+    const { first, second, band, id } = await withBand();
+    await second.sync.syncAll();
+    edit(second, 'Skizze', (s) => ({ ...s, tempo: 90 }));
+    await second.sync.syncAll();
+    await second.sync.moveSong(id, band);
+
+    first.delay(`/api/workbooks/${band}/sync`);
+    await first.sync.syncAll();
+    expect(inWorkbook(first, band)).toEqual(['Skizze']);
+    expect(mine(first)).toEqual([]);
+    expect(songNamed(first, 'Skizze').tempo).toBe(90);
+    expect(notices(first)).toEqual([]);
   });
 
   it('Abgleich nur des Ziels: keine Kopie, offene Änderungen kommen an', async () => {

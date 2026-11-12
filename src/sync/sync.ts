@@ -228,10 +228,11 @@ export function createSync({
       const song = current.get(reply.id);
       if (reply.status === 'new') {
         if (deleting.has(reply.id)) continue;
-        const elsewhere = song && placement[reply.id];
-        if (elsewhere && elsewhere !== workbookId) {
-          // Auf einem anderen Gerät verschoben: Das alte Workbook meldet `moved`, offene Änderungen bleiben (design.md D7)
-          followUps.add(elsewhere);
+        const known = song && placement[reply.id];
+        if (known) {
+          // Auf einem anderen Gerät verschoben: Das alte Workbook meldet `moved`, offene Änderungen bleiben (design.md D7).
+          // Kam `moved` schon während der Anfrage an, ist die Antwort veraltet; der nächste Abgleich führt beide Stände zusammen.
+          followUps.add(known);
           continue;
         }
         const adopted = repo.adopt(reply.id, reply.doc, workbookId);
